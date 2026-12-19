@@ -747,13 +747,62 @@ def detect_disease():
         logger.error(f"Traceback: {traceback.format_exc()}")
         return jsonify({"error": f"Error processing request: {str(e)}"}), 500
 
+# OpenWeather proxy: the browser calls these routes and the backend adds the
+# OPENWEATHER_API_KEY from .env, so the key never reaches the frontend.
+OPENWEATHER_ENDPOINTS = {
+    'weather': 'https://api.openweathermap.org/data/2.5/weather',
+    'forecast': 'https://api.openweathermap.org/data/2.5/forecast',
+    'onecall': 'https://api.openweathermap.org/data/2.5/onecall',
+    'reverse': 'https://api.openweathermap.org/geo/1.0/reverse',
+}
+OPENWEATHER_PASSTHROUGH_PARAMS = ('units', 'exclude', 'limit', 'lang')
+
 @app.route('/api/weather', methods=['GET'])
-def get_weather():
+@app.route('/api/weather/<kind>', methods=['GET'])
+def get_weather(kind='weather'):
+    url = OPENWEATHER_ENDPOINTS.get(kind)
+    if url is None:
+        return jsonify({"error": f"Unknown weather endpoint '{kind}'"}), 404
+
+    api_key = WEATHER_API_KEY or os.getenv('OPENWEATHER_API_KEY')
+    if not api_key:
+        return jsonify({"error": "OPENWEATHER_API_KEY is not set in the backend .env"}), 503
+
     lat = request.args.get('lat')
     lon = request.args.get('lon')
-    url = f'http://api.openweathermap.org/data/2.5/weather?lat={lat}&lon={lon}&appid={WEATHER_API_KEY}'
-    response = requests.get(url)
-    return jsonify(response.json())
+    if not lat or not lon:
+        return jsonify({"error": "lat and lon query parameters are required"}), 400
+
+    params = {'lat': lat, 'lon': lon, 'appid': api_key}
+    for name in OPENWEATHER_PASSTHROUGH_PARAMS:
+        value = request.args.get(name)
+        if value:
+            params[name] = value
+
+    try:
+        response = requests.get(url, params=params, timeout=10)
+    except requests.RequestException as e:
+        # Don't log the exception text: it can contain the request URL with the key.
+        logger.error(f"OpenWeather '{kind}' request failed: {type(e).__name__}")
+        return jsonify({"error": "Could not reach OpenWeather"}), 502
+
+    try:
+        data = response.json()
+    except ValueError:
+        return jsonify({"error": "Invalid response from OpenWeather"}), 502
+    return jsonify(data), response.status_code
+
+@app.route('/api/config/maps', methods=['GET'])
+def get_maps_config():
+    """Give the browser the Google Maps JavaScript API key from the backend .env.
+
+    A Maps JavaScript key is always visible to the browser, so protect it in
+    Google Cloud Console with HTTP referrer and API restrictions rather than
+    by hiding it. Keeping it in .env stops it from being committed in the HTML.
+    """
+    if not GOOGLE_MAPS_API_KEY:
+        return jsonify({"error": "GOOGLE_MAPS_API_KEY is not set in the backend .env"}), 503
+    return jsonify({"googleMapsApiKey": GOOGLE_MAPS_API_KEY})
 
 @app.route('/api/transporters', methods=['GET'])
 def get_transporters():

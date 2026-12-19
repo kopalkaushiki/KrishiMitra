@@ -8,9 +8,53 @@
     <link rel="icon" href="./assets/mainlogo.svg" type="image/svg+xml" style="filter: invert(32%) sepia(29%) saturate(1096%) hue-rotate(89deg) brightness(92%) contrast(86%);">
     <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
-    <!-- Google Maps API with Places library -->
-    <script
-        src="https://maps.googleapis.com/maps/api/js?key={api-key}&libraries=places,geometry&callback=initMap">
+    <!-- Google Maps API with Places library. The key comes from the backend .env
+         (GOOGLE_MAPS_API_KEY) through /api/config/maps, so no key is written in this file. -->
+    <script>
+        window.GOOGLE_MAPS_API_KEY = '';
+
+        function showMapError(message) {
+            console.error(message);
+            const render = () => {
+                const el = document.getElementById('map');
+                if (el) {
+                    el.innerHTML = '<div style="padding:20px;color:#b00020;">' + message + '</div>';
+                }
+            };
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', render);
+            } else {
+                render();
+            }
+        }
+
+        // Google calls this when the key is rejected (InvalidKey, RefererNotAllowed, billing, ...).
+        window.gm_authFailure = function () {
+            showMapError('Google Maps rejected the API key. Check GOOGLE_MAPS_API_KEY in the backend .env, ' +
+                'that the Maps JavaScript API, Places API and billing are enabled for it, and that its HTTP ' +
+                'referrer restrictions allow this page.');
+        };
+
+        (async function loadGoogleMaps() {
+            try {
+                const res = await fetch('http://localhost:5000/api/config/maps');
+                const data = await res.json();
+                if (!res.ok || !data.googleMapsApiKey) {
+                    throw new Error(data.error || ('HTTP ' + res.status));
+                }
+                window.GOOGLE_MAPS_API_KEY = data.googleMapsApiKey;
+                const script = document.createElement('script');
+                script.src = 'https://maps.googleapis.com/maps/api/js?key=' +
+                    encodeURIComponent(data.googleMapsApiKey) +
+                    '&libraries=places,geometry&callback=initMap';
+                script.async = true;
+                script.defer = true;
+                document.head.appendChild(script);
+            } catch (err) {
+                showMapError('Map unavailable: could not get the Google Maps key from the backend (' +
+                    err.message + '). Start the backend and set GOOGLE_MAPS_API_KEY in the backend .env.');
+            }
+        })();
     </script>
     <style>
         body{
@@ -908,7 +952,7 @@
             console.log("Attempting to load transport services from API");
             
             // First try to call the API
-            fetch(`http://localhost:5000/api/transporters?lat=${location.lat}&lng=${location.lng}`)
+            fetch(`http://localhost:5000/api/transporters?lat=${location.lat}&lon=${location.lng}`)
                 .then(response => {
                     console.log("API response received, status:", response.status);
                     
@@ -1275,7 +1319,7 @@
                     </div>
                     <p class="service-description">${service.description}</p>
                     <div class="service-map-preview" style="height: 150px; margin-bottom: 15px; border-radius: 8px; overflow: hidden;">
-                        <img src="https://maps.googleapis.com/maps/api/staticmap?center=${service.location.lat},${service.location.lng}&zoom=15&size=470x150&maptype=roadmap&markers=color:red%7C${service.location.lat},${service.location.lng}&key=AIzaSyDAxNoT4PUyowSiqxxu70iPNNLp2OvVHTo" 
+                        <img src="https://maps.googleapis.com/maps/api/staticmap?center=${service.location.lat},${service.location.lng}&zoom=15&size=470x150&maptype=roadmap&markers=color:red%7C${service.location.lat},${service.location.lng}&key=${encodeURIComponent(window.GOOGLE_MAPS_API_KEY)}" 
                              alt="Location Map" style="width: 100%; height: 100%; object-fit: cover;">
                     </div>
                     <div class="service-location">
@@ -1844,8 +1888,12 @@
 
         // Initialize map when the page loads
         window.onload = function() {
-            console.log("Window loaded - initializing map...");
-            initMap();
+            // Google Maps calls initMap itself once its script loads (callback=initMap).
+            // Only call it here if Maps is already loaded and the map isn't set up yet.
+            if (window.google && window.google.maps && !map) {
+                console.log("Window loaded - initializing map...");
+                initMap();
+            }
             
             // Add a timeout to check if the map was properly initialized
             setTimeout(function() {

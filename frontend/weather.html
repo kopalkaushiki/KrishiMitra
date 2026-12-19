@@ -506,7 +506,43 @@
         <ul class="debug-log" id="debugLog"></ul>
     </div>
 
-    <script src="https://maps.googleapis.com/maps/api/js?key={api-key}&callback=initMap" async defer></script>
+    <script>
+        // Load Google Maps with the key from the backend .env (GOOGLE_MAPS_API_KEY),
+        // so no key is written into this file.
+        function showMapError(message) {
+            const el = document.getElementById('weatherMap');
+            if (el) {
+                el.innerHTML = '<div style="padding:20px;color:#b00020;">' + message + '</div>';
+            }
+            console.error(message);
+        }
+
+        // Google calls this when the key is rejected (InvalidKey, RefererNotAllowed, billing, ...).
+        window.gm_authFailure = function () {
+            showMapError('Google Maps rejected the API key. Check GOOGLE_MAPS_API_KEY in the backend .env, ' +
+                'that the Maps JavaScript API and billing are enabled for it, and that its HTTP referrer ' +
+                'restrictions allow this page.');
+        };
+
+        (async function loadGoogleMaps() {
+            try {
+                const res = await fetch('http://localhost:5000/api/config/maps');
+                const data = await res.json();
+                if (!res.ok || !data.googleMapsApiKey) {
+                    throw new Error(data.error || ('HTTP ' + res.status));
+                }
+                const script = document.createElement('script');
+                script.src = 'https://maps.googleapis.com/maps/api/js?key=' +
+                    encodeURIComponent(data.googleMapsApiKey) + '&callback=initMap';
+                script.async = true;
+                script.defer = true;
+                document.head.appendChild(script);
+            } catch (err) {
+                showMapError('Weather map unavailable: could not get the Google Maps key from the backend (' +
+                    err.message + '). Set GOOGLE_MAPS_API_KEY in the backend .env and restart the backend.');
+            }
+        })();
+    </script>
     <script>
         // Debug functionality
         const DEBUG = {
@@ -650,7 +686,7 @@
                 }
                 
                 // Test OpenWeather API
-                fetch(`https://api.openweathermap.org/data/2.5/weather?lat=20.5937&lon=78.9629&units=metric&appid=${apiKey}`)
+                fetch(`${WEATHER_API_BASE}/weather?lat=20.5937&lon=78.9629&units=metric`)
                     .then(response => response.json())
                     .then(data => {
                         this.log('info', 'OpenWeather API test successful', data);
@@ -660,7 +696,7 @@
                     });
                 
                 // Test OpenWeather One Call API
-                fetch(`https://api.openweathermap.org/data/2.5/onecall?lat=20.5937&lon=78.9629&exclude=minutely,hourly,alerts&units=metric&appid=${apiKey}`)
+                fetch(`${WEATHER_API_BASE}/onecall?lat=20.5937&lon=78.9629&exclude=minutely,hourly,alerts&units=metric`)
                     .then(response => response.json())
                     .then(data => {
                         this.log('info', 'OpenWeather OneCall API test successful', data);
@@ -670,7 +706,7 @@
                     });
                 
                 // Test Geocoding API
-                fetch(`https://api.openweathermap.org/geo/1.0/reverse?lat=20.5937&lon=78.9629&limit=1&appid=${apiKey}`)
+                fetch(`${WEATHER_API_BASE}/reverse?lat=20.5937&lon=78.9629&limit=1`)
                     .then(response => response.json())
                     .then(data => {
                         this.log('info', 'Geocoding API test successful', data);
@@ -771,13 +807,14 @@
         let currentMarker;
         let currentPosition = { lat: 20.5937, lng: 78.9629 }; // Default to India
         
-        // OpenWeather API key - You need to replace this with a valid API key
-        // Visit https://openweathermap.org/appid to sign up for a free API key
-        const apiKey = 'api-key'; // Your API key
+        // Weather data comes through the KrishiMitra backend, which adds the
+        // OpenWeather API key from the backend .env (OPENWEATHER_API_KEY).
+        // The key is never sent to the browser.
+        const WEATHER_API_BASE = 'http://localhost:5000/api/weather';
         
-        // Check if API key is set
+        // The key lives on the backend now; a missing key shows up as a 503 from the backend.
         function isApiKeyConfigured() {
-            return apiKey && apiKey !== '' && apiKey !== 'YOUR_OPENWEATHER_API_KEY';
+            return true;
         }
         
         // Initialize the map
@@ -898,10 +935,8 @@
                         <li>Sign up for a free API key at <a href="https://home.openweathermap.org/users/sign_up" target="_blank">OpenWeatherMap</a></li>
                         <li>After signing up, go to your <a href="https://home.openweathermap.org/api_keys" target="_blank">API keys tab</a></li>
                         <li>Copy your API key</li>
-                        <li>Open the weather.html file in your project</li>
-                        <li>Find the line: <code>const apiKey = '';</code></li>
-                        <li>Replace it with: <code>const apiKey = 'your-api-key-here';</code></li>
-                        <li>Save the file and refresh this page</li>
+                        <li>Add it to the project's <code>.env</code> file as <code>OPENWEATHER_API_KEY=...</code></li>
+                        <li>Restart the backend and refresh this page</li>
                     </ol>
                     <p style="margin-top: 15px; font-size: 0.9em; color: #856404;">Note: It may take up to 2 hours for a new API key to become active.</p>
                 </div>
@@ -924,7 +959,7 @@
             
             try {
                 console.info(`Fetching location name for Lat: ${lat}, Lng: ${lng}`);
-                const response = await fetch(`https://api.openweathermap.org/geo/1.0/reverse?lat=${lat}&lon=${lng}&limit=1&appid=${apiKey}`);
+                const response = await fetch(`${WEATHER_API_BASE}/reverse?lat=${lat}&lon=${lng}&limit=1`);
                 
                 if (!response.ok) {
                     throw new Error(`HTTP error! Status: ${response.status}`);
@@ -964,7 +999,7 @@
                 document.getElementById('currentWeatherLoading').style.display = 'block';
                 document.getElementById('currentWeatherContent').style.display = 'none';
                 
-                const response = await fetch(`https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lng}&units=metric&appid=${apiKey}`);
+                const response = await fetch(`${WEATHER_API_BASE}/weather?lat=${lat}&lon=${lng}&units=metric`);
                 
                 if (!response.ok) {
                     throw new Error(`HTTP error! Status: ${response.status}`);
@@ -1028,7 +1063,7 @@
                 document.getElementById('forecastContent').style.display = 'none';
                 
                 // Using the current weather API to get daily forecasts since the One Call API might require a paid subscription
-                const response = await fetch(`https://api.openweathermap.org/data/2.5/forecast?lat=${lat}&lon=${lng}&units=metric&appid=${apiKey}`);
+                const response = await fetch(`${WEATHER_API_BASE}/forecast?lat=${lat}&lon=${lng}&units=metric`);
                 
                 if (!response.ok) {
                     throw new Error(`HTTP error! Status: ${response.status}`);
@@ -1151,7 +1186,7 @@
                 document.getElementById('soilContent').style.display = 'none';
                 
                 // First, get actual weather data to influence our soil data calculation
-                const response = await fetch(`https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lng}&units=metric&appid=${apiKey}`);
+                const response = await fetch(`${WEATHER_API_BASE}/weather?lat=${lat}&lon=${lng}&units=metric`);
                 
                 if (!response.ok) {
                     throw new Error(`HTTP error! Status: ${response.status}`);
@@ -1217,11 +1252,7 @@
 
         // Load weather data on page load
         window.addEventListener('DOMContentLoaded', () => {
-            // Initialize debug console
-            if (typeof DEBUG !== 'undefined') {
-                DEBUG.init();
-            }
-            
+            // DEBUG.init() already runs in its own DOMContentLoaded handler above.
             // If map is not initialized by the time this runs, try to get weather anyway
             setTimeout(() => {
                 if (!map) {
