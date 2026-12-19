@@ -23,12 +23,10 @@ var/
 # Virtual Environment
 venv/
 ENV/
-.env
 venv.env
 
 # IDE
 .idea/
-.vscode/
 *.swp
 *.swo
 
@@ -60,3 +58,4 @@ backend/plant_disease_model.h5
 # Backups
 *.old.html
 *.bak
+config.bat
